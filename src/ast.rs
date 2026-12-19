@@ -18,13 +18,18 @@ use crate::constants::*;
 /// to a specific low level type needed by instructions.
 #[derive(Clone, PartialEq, Debug)]
 pub enum Expr {
+    /// An identifier expression gets its value by looking up the string in the constants map.
     Ident(String),
+    /// A constant expression holds its value directly.
     Const(i64),
+    /// A binary expression represents an operation with two expressions as operands.
     Binary(Box<BinaryExpr>),
+    /// A unary expression represents an operation with one operand.
     Unary(Box<UnaryExpr>),
 }
 
 impl Expr {
+    /// Construct a binary expression with the given operands and operator.
     pub fn binary(left: Expr, operator: BinaryOperator, right: Expr) -> Expr {
         Expr::Binary(Box::new(BinaryExpr {
             left,
@@ -33,10 +38,13 @@ impl Expr {
         }))
     }
 
+    /// Construct a unary expression with the given operand and operator.
     pub fn unary(expr: Expr, operator: UnaryOperator) -> Expr {
         Expr::Unary(Box::new(UnaryExpr { expr, operator }))
     }
 
+    /// Evaluate the expression and convert the result into a 16-bit little-endian value.
+    /// Return an error if the value is too large for 16 bits.
     pub fn get_2bytes(&self, constants: &HashMap<String, i64>) -> Result<[u8; 2], ExprRunError> {
         let value = self.run(constants)?;
         if value > 0xFFFF {
@@ -51,6 +59,8 @@ impl Expr {
         }
     }
 
+    /// Evaluate the expression and convert the result into a byte.
+    /// Return an error if the value is too large for 8 bits.
     pub fn get_byte(&self, constants: &HashMap<String, i64>) -> Result<u8, ExprRunError> {
         let value = self.run(constants)?;
         if value > 0xFF {
@@ -63,6 +73,8 @@ impl Expr {
         }
     }
 
+    /// Evaluate the expression and convert the result into a byte from 0 to 7.
+    /// Return an error if the value is larger than 7.
     pub fn get_bit_index(&self, constants: &HashMap<String, i64>) -> Result<u8, ExprRunError> {
         let value = self.run(constants)?;
         if value > 7 {
@@ -75,6 +87,10 @@ impl Expr {
         }
     }
 
+    /// Evaluate the expression to produce an i64 value.
+    /// The `constants` map provides the values for any identifiers.
+    /// Return an error if an identifier is missing from `constants` or some arithmetic operation fails,
+    /// such as overflowing 64 bits or dividing by zero.
     pub fn run(&self, constants: &HashMap<String, i64>) -> Result<i64, ExprRunError> {
         match self {
             Expr::Ident(ident) => match constants.get(ident) {
@@ -160,79 +176,137 @@ impl Expr {
     }
 }
 
+/// An error during expression evaluation.
 #[derive(Debug, ThisError)]
 pub enum ExprRunError {
+    /// An identifier was missing from the constants map.
+    /// The name of the missing identifier is in the string.
     #[error("Identifier {0} can not be found.")]
     MissingIdentifier(String),
+    /// An arithmetic operation was invalid, such as divide-by-zero.
+    /// The details of the failed operation are in the string.
     #[error("Arithmetic error: {0}")]
     ArithmeticError(String),
+    /// The result of the expression was evaluated successfully, but it
+    /// was outside the range of the expected value, such as being 256 when
+    /// a byte was expected. The value and the expected range are in the string.
     #[error("{0}")]
     ResultDoesntFit(String),
 }
 
+/// An operation with two operands.
 #[derive(Clone, PartialEq, Debug)]
 pub struct BinaryExpr {
+    /// One of the values to be operated on.
     pub left: Expr,
+    /// The operation to perform on the two operands.
     pub operator: BinaryOperator,
+    /// One of the values to be operated on.
     pub right: Expr,
 }
 
+/// An operation with one operand.
 #[derive(Clone, PartialEq, Debug)]
 pub struct UnaryExpr {
+    /// The operation to perform on the operand.
     pub operator: UnaryOperator,
+    /// The value to be operated on.
     pub expr: Expr,
 }
 
+/// One of the possible operations on two values within an [`Expr`].
 #[derive(Clone, PartialEq, Debug)]
 pub enum BinaryOperator {
+    /// Compute the sum of the values.
     Add,
+    /// Subtract the second value from the first value.
     Sub,
+    /// Multiply the values.
     Mul,
+    /// Divide the first value by the second value.
     Div,
+    /// Divide the first value by the second value and return the remainder.
     Rem,
+    /// Perform bitwise-and on the two values.
     And,
+    /// Perform bitwise-xor on the two values.
     Xor,
+    /// Perform bitwise-or on the two values.
     Or,
 }
 
+/// One of the possible operations on one value within an [`Expr`].
 #[derive(Clone, PartialEq, Debug)]
 pub enum UnaryOperator {
+    /// Negate the value.
     Minus,
 }
 
+/// An 8-bit register of the Game Boy CPU.
 #[derive(Clone, PartialEq, Debug)]
 pub enum Reg8 {
+    /// The accumulator register and high byte of AF.
     A,
+    /// The high byte of BC.
     B,
+    /// The low byte of BC. C represents a memory address between FF00 and FFFF.
     C,
+    /// The high byte of DC.
     D,
+    /// The low byte of DE.
     E,
+    /// The high byte of HL.
     H,
+    /// The low byte of HL.
     L,
 }
 
+/// A 16-bit register of the Game Boy CPU for an arithmetic instruction.
+/// The accumulator and flags register is excluded.
 #[derive(Clone, PartialEq, Debug)]
 pub enum Reg16 {
+    /// BC is a general-purpose 16-bit address.
     BC,
+    /// DE is a general-purpose 16-bit address.
     DE,
+    /// The HL register represents a memory address.
+    /// There are many instructions that read or write the memory pointed to by HL.
+    /// There are load that increment or decrement HL after performing their operation
+    /// on the memory pointed to by HL.
     HL,
+    /// The stack pointer.
     SP,
 }
 
+/// A 16-bit register for a Push or Pop instruction.
+/// The stack pointer is excluded.
 #[derive(Clone, PartialEq, Debug)]
 pub enum Reg16Push {
+    /// BC is a general-purpose 16-bit address.
     BC,
+    /// DE is a general-purpose 16-bit address.
     DE,
+    /// The HL register represents a memory address.
+    /// There are many instructions that read or write the memory pointed to by HL.
+    /// There are load that increment or decrement HL after performing their operation
+    /// on the memory pointed to by HL.
     HL,
+    /// The accumulator and flags register.
     AF,
 }
 
+/// The flag to test for a conditional instruction.
 #[derive(Clone, PartialEq, Debug)]
 pub enum Flag {
+    /// Test no flags.
     Always,
+    /// The result of an operation was zero.
     Z,
+    /// The result of the operation was not zero.
     NZ,
+    /// The operation produced a carry bit.
     C,
+    /// The operation did not produce a carry bit.
     NC,
 }
 
@@ -255,110 +329,256 @@ pub enum Instruction {
     EmptyLine, // TODO: Combine this and the Option returned by the parser into a new enum
     /// the address within the current ROM bank
     AdvanceAddress(u16),
+    /// Assign a value to an identifier. This produces no bytes in the ROM.
     Equ(String, Expr),
+    /// Assign the value of the current address to an identifier. This produces no bytes in the ROM.
     Label(String),
+    /// Insert the given bytes into the ROM.
     Db(Vec<u8>),
+    /// Insert a byte into the ROM by evaluating the given expression.
     DbExpr8(Expr),
+    /// Insert two bytes into the ROM by evaluating the given expression in little-endian order.
     DbExpr16(Expr),
+    /// The do-nothing instruction.
     Nop,
+    /// The STOP instruction, which has a complicated variety of effects.
     Stop,
+    /// Suspend the CPU until interrupted. This is used to save power and extend the battery.
     Halt,
+    /// Disable interrupts.
     Di,
+    /// Enable Interrupts.
     Ei,
+    /// Circular rotate A right, so the high bit becomes the low bit, and the carry bit becomes the low bit.
+    /// In other words, no bit is lost because when the bits are shifted right, the lowest bit wraps around
+    /// to become the new high bit.
+    ///
+    /// Before: A: `abcdefgh` C: `i`
+    ///
+    /// After: A: `habcdefg` C: `h`
+    ///
+    /// Modifies flags: ZNHC.
     Rrca,
+    /// Rotate A right, so the high bit becomes the carry bit, and the carry bit becomes the low bit.
+    /// In other words, a right shift that drops the lowest bit and replaces the highest bit with whatever
+    /// is in the carry.
+    ///
+    /// Before: A: `abcdefgh` C: `i`
+    ///
+    /// After: A: `iabcdefg` C: `h`
+    ///
+    /// Modifies flags: ZNHC.
     Rra,
+    /// Complement. Bitwise-not on A. Modifies flags: NH. Modifies flags: ZNHC.
     Cpl,
+    /// Complement the carry flag, turning it from 0 to 1, or 1 to 0. Modifies flags: NHC.
     Ccf,
+    /// Rotate A left, so the low bit becomes the high bit, and the carry bit becomes the high bit.
+    /// Before: A: `abcdefgh` C: `i`. After: A: `bcdefgha` C: `a`. Modifies flags: ZNHC.
     Rlca,
+    /// Rotate A left, so the low bit becomes the carry bit, and the carry bit becomes the high bit.
+    /// Before: A: `abcdefgh` C: `i`. After: A: `bcdefghi` C: `a`. Modifies flags: ZNHC.
     Rla,
+    /// Decimal Adjust Accumulator. Modify A to be a binary coded decimal number using complex rules that are designed
+    /// so that if A was in BCD before an arithmetic operation, then DAA will set A to the BCD that is the result
+    /// of the operation, using the subtraction flag, the half-carry flag, and the carry flag.
+    /// See: https://blog.ollien.com/posts/gb-daa/
     Daa,
+    /// Set the carry flag to 1. Modifies flags: NHC.
     Scf,
+    /// Pop the return address from the stack and jump to it, if the condition is satisfied.
     Ret(Flag),
+    /// Pop the return address, jump to it, and enable interrupts.
     Reti,
+    /// Like [`JpI16`](Self::JpI16) except the address of the next instruction is pushed onto the stack so that
+    /// [`Ret`](Self::Ret) can return to it.
     Call(Flag, Expr),
+    /// Move execution from its current position to the position pointed to by the expression, if the condition is satisfied.
     JpI16(Flag, Expr),
+    /// Move execution from its current position to the position pointed to by HL.
     JpRhl,
+    /// Like [`JpI16`](Self::JpI16) except the address given by the expression must be within -128 to 127 bytes from the address
+    /// of the next instruction, because the address is stored as a signed byte that is automatically calculated based on the value
+    /// of the expression and the address of the instruction. Writing will result in an error if the expression evaluates to an address
+    /// that is out of range.
     Jr(Flag, Expr),
+    /// Increment the register. Does not affect flags.
     IncR16(Reg16),
+    /// Increment the register. Modifies flags: ZNH.
     IncR8(Reg8),
+    /// Increment the byte pointed to by HL. Modifies flags: ZNH.
     IncMRhl,
+    /// Decrement the register. Does not affect flags.
     DecR16(Reg16),
+    /// Decrement the register. Modifies flags: ZNH.
     DecR8(Reg8),
+    /// Decrement the byte pointed to by HL. Modifies flags: ZNH.
     DecMRhl,
+    /// Set A to the sum of A and the register. Modifies flags: ZNHC.
     AddR8(Reg8),
+    /// Set A to the sum of A and the byted pointed to by HL. Modifies flags: ZNHC.
     AddMRhl,
+    /// Set A to the sum of A and the 8-bit value of the expression. Modifies flags: ZNHC.
     AddI8(Expr),
+    /// Set HL to the sum of HL and the register. Modifies flags: NHC. Note that the Z flag is not modified, unlike other add instructions.
     AddRhlR16(Reg16),
+    /// Set the stack pointer to the sum of the stack pointer and the signed 8-bit value of the expression. Modifies flags: ZNHC.
+    /// The Z flag is always 0, even if the stack pointer became zero due to this instructions.
     AddRspI8(Expr),
+    /// Set A to A minus the register. Modifies flags: ZNHC.
     SubR8(Reg8),
+    /// Set A to A minus the byte pointed to by HL. Modifies flags: ZNHC.
     SubMRhl,
+    /// Set A to A minus the 8-bit value of the expression. Modifies flags: ZNHC.
     SubI8(Expr),
+    /// Set A to the bitwise-and of A and the register. Modifies flags: ZNHC.
     AndR8(Reg8),
+    /// Set A to the bitwise-and of A and the byte pointed to by HL. Modifies flags: ZNHC.
     AndMRhl,
+    /// Set A to the bitwise-and of A and the 8-bit value of the expression. Modifies flags: ZNHC.
     AndI8(Expr),
+    /// Set A to the bitwise-or of A and the register. Modifies flags: ZNHC.
     OrR8(Reg8),
+    /// Set A to the bitwise-or of A and the byted pointed to by HL. Modifies flags: ZNHC.
     OrMRhl,
+    /// Set A to the bitwise-or of A and the 8-bit value of the expression. Modifies flags: ZNHC.
     OrI8(Expr),
+    /// Set A to the sum of A, the register, and the carry bit. Modifies flags: ZNHC.
     AdcR8(Reg8),
+    /// Set A to the sum of A, the carry bit, and the byte pointed to by HL. Modifies flags: ZNHC.
     AdcMRhl,
+    /// Set A to the sum of A, the carry bit, and the 8-bit value of the expression. Modifies flags: ZNHC.
     AdcI8(Expr),
+    /// A = A - reg - carry. Set A to A minus both the register and the carry bit. Modifies flags: ZNHC.
     SbcR8(Reg8),
+    /// A = A - [HL] - carry. Set A to A minus both the carry bit and the byte pointed to by HL. Modifies flags: ZNHC.
     SbcMRhl,
+    /// A = A - expr - carry. Set A to A minus both the carry bit and the 8-bit value of the expression. Modifies flags: ZNHC.
     SbcI8(Expr),
+    /// Set A to the bitwise-xor of A and the register. Modifies flags: ZNHC.
     XorR8(Reg8),
+    /// Set A to the bitwise-xor of A and the byted pointed to by HL. Modifies flags: ZNHC.
     XorMRhl,
+    /// Set A to the bitwise-xor of A and the 8-bit value of the expression. Modifies flags: ZNHC.
     XorI8(Expr),
+    /// Compare to A by subtracing the register from A, as if it were a [`SubR8`](Self::SubR8) instruction,
+    /// except that A is not modified. Modifies flags: ZNHC.
     CpR8(Reg8),
+    /// Compare to A by subtracing the byte pointed to by HL from A, as if it were a [`SubMRhl`](Self::SubMRhl) instruction,
+    /// except that A is not modified. Modifies flags: ZNHC.
     CpMRhl,
+    /// Compare to A by subtracing the 8-bit value of the expression, as if it were a [`SubI8`](Self::SubI8) instruction,
+    /// except that A is not modified. Modifies flags: ZNHC.
     CpI8(Expr),
+    /// Set the value of the register using the 16-bit value of the expression. Does not affect flags.
     LdR16I16(Reg16, Expr),
+    /// Copy the stack pointer into the memory pointed to by the expression in little-endian order.
+    /// This affects both the byte pointed to by the expression and the next byte. Does not affect flags.
     LdMI16Rsp(Expr),
+    /// Copy A into the byte pointed at by BC. Does not affect flags.
     LdMRbcRa,
+    /// Copy A into the byte pointed at by DE. Does not affect flags.
     LdMRdeRa,
+    /// Copy the byte pointed at by BC into A. Does not affect flags.
     LdRaMRbc,
+    /// Copy the byte pointed at by DE into A. Does not affect flags.
     LdRaMRde,
+    /// Copy the second register into the first register. Does not affect flags.
     LdR8R8(Reg8, Reg8),
+    /// Set the value of register with 8 bits from the expression. Does not affect flags.
     LdR8I8(Reg8, Expr),
+    /// Copy the byte pointed at by HL into the register. Does not affect flags.
     LdR8MRhl(Reg8),
+    /// Copy the register into the byte pointed at by HL. Does not affect flags.
     LdMRhlR8(Reg8),
+    /// Set the byte pointed at by HL. Does not affect flags.
     LdMRhlI8(Expr),
+    /// Copy A into the byte pointed at by the expression. Does not affect flags.
     LdMI16Ra(Expr),
+    /// Copy the byte pointed at by the expression into A. Does not affect flags.
     LdRaMI16(Expr),
+    /// High memory load. Copy a byte from an address between 0xFF00 and 0xFFFF into A.
+    /// The expression must evaluate into an 8-bit value. Does not affect flags.
     LdhRaMI8(Expr),
+    /// High memory load. Copy A into a byte from an address between 0xFF00 and 0xFFFF.
+    /// The expression must evaluate into an 8-bit value. Does not affect flags.
     LdhMI8Ra(Expr),
+    /// High memory load. Copy a byte from an address between 0xFF00 and 0xFFFF into A.
+    /// The address is by 0xFF00 + C. Does not affect flags.
     LdhRaMRc,
+    /// High memory load. Copy A into a byte from an address between 0xFF00 and 0xFFFF.
+    /// The address is by 0xFF00 + C. Does not affect flags.
     LdhMRcRa,
+    /// Copy register A into the byte pointed to by HL, then increment HL. Does not affect flags.
     LdiMRhlRa,
+    /// Copy register A into the byte pointed to by HL, then decrement HL. Does not affect flags.
     LddMRhlRa,
+    /// Copy the byte pointed to by HL into register A, then increment HL. Does not affect flags.
     LdiRaMRhl,
+    /// Copy the byte pointed to by HL into register A, then decrement HL. Does not affect flags.
     LddRaMRhl,
+    /// Add the signed 8-bit value of the expression to the stack pointer and store the result in HL.
+    /// Modifies flags: ZNHC. The Z flag is always 0, regardless of the result of the instruction.
     LdRhlRspI8(Expr),
+    /// Copy HL to the stack pointer. Does not affect flags.
     LdRspRhl,
+    /// Push the register onto the stack. Does not affect flags.
     Push(Reg16Push),
+    /// Pop a 16-bit value from the stack and put it into the register.
+    /// If the register is AF, modifies flags ZNHC because the flags take the values from the stack.
+    /// Otherwise, does not affect flags.
     Pop(Reg16Push),
 
     // 0xCB prefix
+    /// Circular rotate register left. Modifies flags: ZNHC. See [`Rlca`](Self::Rlca).
     RlcR8(Reg8),
+    /// Circular rotate left the byte pointed to by HL. Modifies flags: ZNHC. See [`Rlca`](Self::Rlca).
     RlcMRhl,
+    /// Circular rotate register right. Modifies flags: ZNHC. See [`Rrca`](Self::Rrca).
     RrcR8(Reg8),
+    /// Circular rotate right the byte pointed to by HL. Modifies flags: ZNHC. See [`Rrca`](Self::Rrca).
     RrcMRhl,
+    /// Rotate register left. Modifies flags: ZNHC. See [`Rla`](Self::Rla).
     RlR8(Reg8),
+    /// Rotate left the byte pointed to by HL. Modifies flags: ZNHC. See [`Rla`](Self::Rla).
     RlMRhl,
+    /// Rotate register right. Modifies flags: ZNHC. See [`Rra`](Self::Rra).
     RrR8(Reg8),
+    /// Rotate right the byte pointed to by HL. Modifies flags: ZNHC. See [`Rra`](Self::Rra).
     RrMRhl,
+    /// Arithmetic left-shift the register, equivalent to multiplying by two. Modifies flags: ZNHC.
     SlaR8(Reg8),
+    /// Arithmetic left-shift the byte pointed to by HL, equivalent to multiplying by two. Modifies flags: ZNHC.
     SlaMRhl,
+    /// Arithmetic right-shift the register, equivalent to signed division by two. Modifies flags: ZNHC.
     SraR8(Reg8),
+    /// Arithmetic right-shift the byte pointed to by HL, equivalent to signed division by two. Modifies flags: ZNHC.
     SraMRhl,
+    /// Swap the upper 4 bits of the register with the lower 4 bits. Modifies flags: ZNHC.
     SwapR8(Reg8),
+    /// Swap the upper 4 bits of the byte pointed to by HL with the lower 4 bits. Modifies flags: ZNHC.
     SwapMRhl,
+    /// Logical right-shift the register, equivalent to unsigned division by two. Modifies flags: ZNHC.
     SrlR8(Reg8),
+    /// Logical right-shift the byte pointed to by HL, equivalent to unsigned division by two. Modifies flags: ZNHC.
     SrlMRhl,
+    /// Check the value of the bit of the register at the index specified by the expression, from 0 to 7.
+    /// Modifies flags: ZNH. The Z flag is 1 if the checked bit is 0.
     BitBitR8(Expr, Reg8),
+    /// Check the value of the bit of the byte pointed to by HL at the index specified by the expression, from 0 to 7.
+    /// Modifies flags: ZNH. The Z flag is 1 if the checked bit is 0.
     BitBitMRhl(Expr),
+    /// Reset the bit of the register at the index specified by the expression, from 0 to 7.
+    /// The value of the bit will be zero after. Does not affect flags.
     ResBitR8(Expr, Reg8),
+    /// Reset the bit of the byte pointed to by HL at the index specified by the expression, from 0 to 7.
+    /// The value of the bit will be zero after. Does not affect flags.
     ResBitMRhl(Expr),
+    /// Set the bit of the register at the index specified by the expression, from 0 to 7.
+    /// The value of the bit will be 1 after. Does not affect flags.
     SetBitR8(Expr, Reg8),
+    /// Set the bit of the byte pointed to by HL at the index specified by the expression, from 0 to 7.
+    /// The value of the bit will be 1 after. Does not affect flags.
     SetBitMRhl(Expr),
 }
 
