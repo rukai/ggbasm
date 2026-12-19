@@ -13,6 +13,7 @@ use nom::IResult;
 
 use crate::ast::*;
 
+/// The complete list of chars that are recognized as part of an identifier.
 static IDENT: &str = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz1234567890_";
 static HEX: &str = "1234567890ABCDEFabcdef";
 static DEC: &str = "1234567890";
